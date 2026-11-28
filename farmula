@@ -1,0 +1,6 @@
+=IFERROR(DATEVALUE("1 "&REGEXEXTRACT($P5,"upto (.*?) dated"))>=DATE(2026,4,1),FALSE)
+
+=IFERROR(DATEVALUE("1 "&REGEXEXTRACT($P5,"upto (.*?) dated"))>=DATE(2026,10,1),FALSE)
+
+
+=IFERROR(OR(MATCH(MID($L5,SEARCH("upto ",$L5)+5,SEARCH(" ",$L5,SEARCH("upto ",$L5)+5)-SEARCH("upto ",$L5)-5),{"January","February","March","April","May","June","July","August","September","October","November","December"},0)>=10,2000+VALUE(MID($L5,SEARCH("upto ",$L5)+5+LEN(MID($L5,SEARCH("upto ",$L5)+5,SEARCH(" ",$L5,SEARCH("upto ",$L5)+5)-SEARCH("upto ",$L5)-5))+1,2))>2026),FALSE)
