@@ -1,0 +1,237 @@
+
+function doPost(e) {
+  try {
+    var rawText = JSON.parse(e.postData.contents).rawText;
+
+    if (!rawText) {
+      logError("rawText missing", "");
+      return response("error", "rawText missing");
+    }
+
+    // Date extract
+    var date = (rawText.match(
+      /\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/
+    ) || [])[0];
+
+    if (!date) {
+      logError("Date not found", rawText);
+      return response("no_date", "Date not found");
+    }
+
+    // Admission No extract
+    var admissionNo = (rawText.match(
+      /ADMISSION\s*NO\.?\s*[:\-]?\s*([A-Z0-9\/-]+)/i
+    ) || [])[1];
+
+    if (!admissionNo) {
+      logError("Admission No not found", rawText);
+      return response("failed", "Admission No not found");
+    }
+
+    // Month and Year extract
+    var months = [
+      "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
+      "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
+      "JANUARY", "FEBRUARY", "MARCH"
+    ];
+
+    var monthYear = "";
+    var highestMonthIndex = -1;
+
+    rawText.split(/\r?\n/).forEach(line => {
+      var upper = line.toUpperCase();
+
+      if (/FEES|CHARGE|MONTHLY/.test(upper)) {
+        months.forEach((month, m) => {
+          var p = upper.indexOf(month);
+
+          if (p >= 0 && m > highestMonthIndex) {
+            highestMonthIndex = m;
+
+            var year = line.substring(p).match(
+              /^[A-Za-z]+\s*(\d{2,4})/
+            );
+
+            monthYear =
+              month.charAt(0) + month.slice(1).toLowerCase() +
+              (year ? " " + year[1] : "");
+          }
+        });
+      }
+    });
+
+    if (!monthYear) {
+      logError("Month not found", {
+        admissionNo: admissionNo,
+        date: date,
+        rawText: rawText
+      });
+
+      return response("no_month", "Month not found");
+    }
+
+    // Spreadsheets
+    var ss1 = SpreadsheetApp.getActiveSpreadsheet();
+
+    var ss2 = SpreadsheetApp.openById(
+      "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68"
+    );
+
+    // Sheets and columns
+    var sheets = [
+      {
+        sheet: ss1 && ss1.getSheetByName("Sheet1"),
+        name: "Sheet1",
+        col: 12
+      },
+      {
+        sheet: ss2.getSheetByName("Oct.26 Pending Details - 27.10.2026"),
+        name: "October Sheet",
+        col: 12
+      },
+      {
+        sheet: ss2.getSheetByName("April.26 Pending Details - 03.10.2026"),
+        name: "April Sheet",
+        col: 16
+      }
+    ];
+
+    // Update all sheets
+    var updated = sheets.map(x => {
+      if (!x.sheet) {
+        logError("Sheet not found", x.name);
+        return false;
+      }
+
+      return updateSheet(
+        x.sheet,
+        admissionNo,
+        monthYear,
+        date,
+        x.col
+      );
+    });
+
+    SpreadsheetApp.flush();
+
+    var result = {
+      admissionNo: admissionNo,
+      value: monthYear,
+      date: date,
+      currentUpdated: updated[0],
+      secondUpdated: updated[1],
+      thirdUpdated: updated[2]
+    };
+
+    if (updated.some(Boolean)) {
+      return response("success", result);
+    }
+
+    logError("Admission No not found in any sheet", result);
+
+    return response("not_found", result);
+
+  } catch (err) {
+    logError("Script Error", err.toString());
+    return response("error", err.toString());
+  }
+}
+
+
+// Common sheet update function
+function updateSheet(sheet, admissionNo, monthYear, date, col) {
+
+  var lastRow = sheet.getLastRow();
+
+  if (lastRow < 5) {
+    logError("No data in sheet", sheet.getName());
+    return false;
+  }
+
+  var target = String(admissionNo)
+    .replace(/\s/g, "")
+    .toUpperCase();
+
+  var values = sheet
+    .getRange(5, 2, lastRow - 4, 1)
+    .getDisplayValues();
+
+  var row = values.findIndex(r =>
+    String(r[0] || "")
+      .replace(/\s/g, "")
+      .toUpperCase() === target
+  );
+
+  if (row < 0) {
+    logError("Admission No not found in sheet", {
+      sheet: sheet.getName(),
+      admissionNo: admissionNo
+    });
+
+    return false;
+  }
+
+  sheet.getRange(row + 5, col).setValue(
+    "Fee Deposited upto " + monthYear +
+    " dated on " + date
+  );
+
+  Logger.log(
+    "Updated: " + sheet.getName() +
+    " Row: " + (row + 5)
+  );
+
+  return true;
+}
+
+
+// Automatic Log Sheet
+function logError(reason, details) {
+
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var logSheet = ss.getSheetByName("Log");
+
+    if (!logSheet) {
+      logSheet = ss.insertSheet("Log");
+
+      logSheet.appendRow([
+        "Date & Time",
+        "Reason",
+        "Details"
+      ]);
+
+      logSheet.getRange(1, 1, 1, 3)
+        .setFontWeight("bold")
+        .setBackground("#fce5cd");
+    }
+
+    logSheet.appendRow([
+      new Date(),
+      reason,
+      typeof details === "object"
+        ? JSON.stringify(details)
+        : String(details || "")
+    ]);
+
+  } catch (e) {
+    Logger.log("Log Error: " + e.toString());
+  }
+}
+
+
+// JSON Response
+function response(status, details) {
+
+  var result = { status: status };
+
+  if (details !== undefined) {
+    result[
+      typeof details === "string" ? "message" : "details"
+    ] = details;
+  }
+
+  return ContentService
+    .createTextOutput(JSON.stringify(result))
+    .setMimeType(ContentService.MimeType.JSON);
+}
