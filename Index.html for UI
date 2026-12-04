@@ -11,7 +11,7 @@
       color: #333;
     }
     .container {
-      max-width: 980px;
+      max-width: 1020px;
       margin: auto;
       background: #fff;
       padding: 25px;
@@ -58,8 +58,21 @@
       text-align: center;
       font-weight: bold;
     }
+    .action-bar {
+      margin-top: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .right-buttons {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
     .btn {
-      padding: 10px 16px;
+      padding: 10px 15px;
       border: none;
       border-radius: 5px;
       cursor: pointer;
@@ -69,13 +82,18 @@
     .btn-add {
       background-color: #34a853;
       color: white;
-      margin-top: 15px;
+    }
+    .btn-load-def {
+      background-color: #fbbc04;
+      color: #202124;
+    }
+    .btn-save-def {
+      background-color: #673ab7;
+      color: white;
     }
     .btn-save {
       background-color: #1a73e8;
       color: white;
-      margin-top: 15px;
-      float: right;
     }
     .btn-del {
       background-color: #ea4335;
@@ -115,9 +133,15 @@
     </tbody>
   </table>
 
-  <button class="btn btn-add" onclick="addRow()">+ Add New Sheet</button>
-  <button class="btn btn-save" onclick="saveData()">💾 Save Settings</button>
-  <div style="clear: both;"></div>
+  <div class="action-bar">
+    <button class="btn btn-add" onclick="addRow()">+ Add New Sheet</button>
+    <div class="right-buttons">
+      <button class="btn btn-load-def" onclick="setDefaultData()">🔄 Load Default</button>
+      <button class="btn btn-save-def" onclick="saveCurrentAsDefault()">⭐ Save Current as Default</button>
+      <button class="btn btn-save" onclick="saveData()">💾 Save Settings</button>
+    </div>
+  </div>
+  
   <div id="status"></div>
 </div>
 
@@ -151,7 +175,7 @@
     btn.closest('tr').remove();
   }
 
-  function saveData() {
+  function getTableData() {
     const rows = document.querySelectorAll('#tableBody tr');
     const configs = [];
 
@@ -165,15 +189,51 @@
         configs.push({ sheetId, tabName, admCol, updateCol });
       }
     }
+    return configs;
+  }
 
-    document.getElementById('status').style.color = '#1a73e8';
-    document.getElementById('status').innerText = 'Saving...';
+  function saveData() {
+    const configs = getTableData();
+    showStatus('Saving...', '#1a73e8');
 
     google.script.run.withSuccessHandler(msg => {
-      document.getElementById('status').style.color = '#188038';
-      document.getElementById('status').innerText = msg;
-      setTimeout(() => { document.getElementById('status').innerText = ''; }, 3000);
+      showStatus(msg, '#188038');
     }).saveConfigs(configs);
+  }
+
+  function saveCurrentAsDefault() {
+    if (!confirm("Kya aap is current list ko apna naya permanent Default banana chahte hain?")) {
+      return;
+    }
+
+    const configs = getTableData();
+    showStatus('Saving as new default...', '#673ab7');
+
+    google.script.run.withSuccessHandler(msg => {
+      showStatus(msg, '#188038');
+    }).saveAsDefault(configs);
+  }
+
+  function setDefaultData() {
+    if (!confirm("Kya aap sach mein saved Default list ko wapas load karna chahte hain?")) {
+      return;
+    }
+
+    showStatus('Loading default...', '#e37400');
+
+    google.script.run.withSuccessHandler(defaultConfigs => {
+      renderTable(defaultConfigs);
+      showStatus('Default Settings Restored & Saved!', '#188038');
+    }).resetToDefault();
+  }
+
+  function showStatus(msg, color) {
+    const statusEl = document.getElementById('status');
+    statusEl.style.color = color;
+    statusEl.innerText = msg;
+    if (color === '#188038') {
+      setTimeout(() => { statusEl.innerText = ''; }, 3000);
+    }
   }
 </script>
 
