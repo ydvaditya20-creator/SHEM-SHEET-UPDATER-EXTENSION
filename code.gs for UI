@@ -1,0 +1,207 @@
+// Web App HTML Interface Open karne ke liye
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Fee Update Settings')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// Column Letter (e.g., "P", "AA") ko Column Number (e.g., 16, 27) mein badalne ka function
+function colLetterToNumber(colStr) {
+  if (!colStr) return 0;
+  colStr = String(colStr).trim().toUpperCase();
+  if (/^\d+$/.test(colStr)) return Number(colStr); // Agar galti se number daal diya toh bhi kaam karega
+  
+  var num = 0;
+  for (var i = 0; i < colStr.length; i++) {
+    num = num * 26 + (colStr.charCodeAt(i) - 64);
+  }
+  return num;
+}
+
+// Saved Configs laane ke liye
+function getSavedConfigs() {
+  var prop = PropertiesService.getScriptProperties().getProperty('SHEET_CONFIGS');
+  if (prop) {
+    return JSON.parse(prop);
+  }
+  
+  // Default Configs (Admission Col default 'B' hai)
+  var activeId = SpreadsheetApp.getActiveSpreadsheet() ? SpreadsheetApp.getActiveSpreadsheet().getId() : "";
+  return [
+     { sheetId: "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68", tabName: "Oct.26 Pending Details - 27.10.2026", admCol: "B", updateCol: "L" },
+    { sheetId: "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68", tabName: "April.26 Pending Details - 03.10.2026", admCol: "B", updateCol: "P" },
+    { sheetId: activeId, tabName: "Sheet2", admCol: "B", updateCol: "P" },
+    { sheetId: activeId, tabName: "Sheet1", admCol: "B", updateCol: "L" }
+   
+  ];
+}
+
+// HTML se nayi settings save karne ke liye
+function saveConfigs(configs) {
+  PropertiesService.getScriptProperties().setProperty('SHEET_CONFIGS', JSON.stringify(configs));
+  return "Settings Successfully Saved!";
+}
+
+// Main Webhook Function
+function doPost(e) {
+  try {
+    var rawText = JSON.parse(e.postData.contents).rawText;
+
+    if (!rawText) {
+      logError("rawText missing", "");
+      return response("error", "rawText missing");
+    }
+
+    // Date extract
+    var date = (rawText.match(/\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/) || [])[0];
+    if (!date) {
+      logError("Date not found", rawText);
+      return response("no_date", "Date not found");
+    }
+
+    // Admission No extract
+    var admissionNo = (rawText.match(/ADMISSION\s*NO\.?\s*[:\-]?\s*([A-Z0-9\/-]+)/i) || [])[1];
+    if (!admissionNo) {
+      logError("Admission No not found", rawText);
+      return response("failed", "Admission No not found");
+    }
+
+    // Month and Year extract
+    var months = [
+      "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
+      "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER",
+      "JANUARY", "FEBRUARY", "MARCH"
+    ];
+
+    var monthYear = "";
+    var highestMonthIndex = -1;
+
+    rawText.split(/\r?\n/).forEach(line => {
+      var upper = line.toUpperCase();
+      if (/FEES|CHARGE|MONTHLY/.test(upper)) {
+        months.forEach((month, m) => {
+          var p = upper.indexOf(month);
+          if (p >= 0 && m > highestMonthIndex) {
+            highestMonthIndex = m;
+            var year = line.substring(p).match(/^[A-Za-z]+\s*(\d{2,4})/);
+            monthYear = month.charAt(0) + month.slice(1).toLowerCase() + (year ? " " + year[1] : "");
+          }
+        });
+      }
+    });
+
+    if (!monthYear) {
+      logError("Month not found", { admissionNo: admissionNo, date: date, rawText: rawText });
+      return response("no_month", "Month not found");
+    }
+
+    // Dynamic Configs Load karein
+    var configs = getSavedConfigs();
+    var spreadsheetCache = {};
+    var updateSummary = [];
+
+    configs.forEach(cfg => {
+      try {
+        var ss = spreadsheetCache[cfg.sheetId];
+        if (!ss) {
+          ss = cfg.sheetId ? SpreadsheetApp.openById(cfg.sheetId) : SpreadsheetApp.getActiveSpreadsheet();
+          spreadsheetCache[cfg.sheetId] = ss;
+        }
+
+        var sheet = ss ? ss.getSheetByName(cfg.tabName) : null;
+        if (!sheet) {
+          logError("Sheet/Tab not found", cfg.tabName + " (" + cfg.sheetId + ")");
+          updateSummary.push({ tab: cfg.tabName, status: false });
+          return;
+        }
+
+        // Column Letters ko Numbers mein convert karein
+        var admColNum = colLetterToNumber(cfg.admCol || "B");
+        var updateColNum = colLetterToNumber(cfg.updateCol || cfg.col);
+
+        var isUpdated = updateSheet(sheet, admissionNo, monthYear, date, admColNum, updateColNum);
+        updateSummary.push({ tab: cfg.tabName, status: isUpdated });
+
+      } catch (innerErr) {
+        logError("Spreadsheet Access Error", cfg.sheetId + " - " + innerErr.toString());
+        updateSummary.push({ tab: cfg.tabName, status: false });
+      }
+    });
+
+    SpreadsheetApp.flush();
+
+    var result = {
+      admissionNo: admissionNo,
+      value: monthYear,
+      date: date,
+      updates: updateSummary
+    };
+
+    if (updateSummary.some(u => u.status === true)) {
+      return response("success", result);
+    }
+
+    logError("Admission No not found in any sheet", result);
+    return response("not_found", result);
+
+  } catch (err) {
+    logError("Script Error", err.toString());
+    return response("error", err.toString());
+  }
+}
+
+// Common sheet update function (Ab admCol aur updateCol dono dynamic hain)
+function updateSheet(sheet, admissionNo, monthYear, date, admCol, updateCol) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 5) {
+    logError("No data in sheet", sheet.getName());
+    return false;
+  }
+
+  var target = String(admissionNo).replace(/\s/g, "").toUpperCase();
+  var values = sheet.getRange(5, admCol, lastRow - 4, 1).getDisplayValues();
+
+  var row = values.findIndex(r =>
+    String(r[0] || "").replace(/\s/g, "").toUpperCase() === target
+  );
+
+  if (row < 0) {
+    logError("Admission No not found in sheet", { sheet: sheet.getName(), admissionNo: admissionNo });
+    return false;
+  }
+
+  sheet.getRange(row + 5, updateCol).setValue("Fee Deposited upto " + monthYear + " dated on " + date);
+  return true;
+}
+
+// Automatic Log Sheet
+function logError(reason, details) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    if (!ss) return;
+    var logSheet = ss.getSheetByName("Log");
+
+    if (!logSheet) {
+      logSheet = ss.insertSheet("Log");
+      logSheet.appendRow(["Date & Time", "Reason", "Details"]);
+      logSheet.getRange(1, 1, 1, 3).setFontWeight("bold").setBackground("#fce5cd");
+    }
+
+    logSheet.appendRow([
+      new Date(),
+      reason,
+      typeof details === "object" ? JSON.stringify(details) : String(details || "")
+    ]);
+  } catch (e) {
+    Logger.log("Log Error: " + e.toString());
+  }
+}
+
+// JSON Response
+function response(status, details) {
+  var result = { status: status };
+  if (details !== undefined) {
+    result[typeof details === "string" ? "message" : "details"] = details;
+  }
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+}
