@@ -9,7 +9,7 @@ function doGet() {
 function colLetterToNumber(colStr) {
   if (!colStr) return 0;
   colStr = String(colStr).trim().toUpperCase();
-  if (/^\d+$/.test(colStr)) return Number(colStr); // Agar galti se number daal diya toh bhi kaam karega
+  if (/^\d+$/.test(colStr)) return Number(colStr);
   
   var num = 0;
   for (var i = 0; i < colStr.length; i++) {
@@ -18,28 +18,51 @@ function colLetterToNumber(colStr) {
   return num;
 }
 
+// Default Configs List (Pehle saved custom default check karega, warna hardcoded list dega)
+function getDefaultConfigs() {
+  var customDefault = PropertiesService.getScriptProperties().getProperty('CUSTOM_DEFAULT_CONFIGS');
+  if (customDefault) {
+    return JSON.parse(customDefault);
+  }
+
+  var activeId = SpreadsheetApp.getActiveSpreadsheet() ? SpreadsheetApp.getActiveSpreadsheet().getId() : "";
+  return [
+    { sheetId: activeId, tabName: "Sheet2", admCol: "B", updateCol: "P" },
+    { sheetId: activeId, tabName: "Sheet1", admCol: "B", updateCol: "L" },
+    { sheetId: "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68", tabName: "Oct.26 Pending Details - 27.10.2026", admCol: "B", updateCol: "L" },
+    { sheetId: "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68", tabName: "April.26 Pending Details - 03.10.2026", admCol: "B", updateCol: "P" }
+  ];
+}
+
 // Saved Configs laane ke liye
 function getSavedConfigs() {
   var prop = PropertiesService.getScriptProperties().getProperty('SHEET_CONFIGS');
   if (prop) {
     return JSON.parse(prop);
   }
-  
-  // Default Configs (Admission Col default 'B' hai)
-  var activeId = SpreadsheetApp.getActiveSpreadsheet() ? SpreadsheetApp.getActiveSpreadsheet().getId() : "";
-  return [
-     { sheetId: "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68", tabName: "Oct.26 Pending Details - 27.10.2026", admCol: "B", updateCol: "L" },
-    { sheetId: "12jqP3qUidcvCWVK2JCb4Hi9ywgxCI3Al8gqE0faqa68", tabName: "April.26 Pending Details - 03.10.2026", admCol: "B", updateCol: "P" },
-    { sheetId: activeId, tabName: "Sheet2", admCol: "B", updateCol: "P" },
-    { sheetId: activeId, tabName: "Sheet1", admCol: "B", updateCol: "L" }
-   
-  ];
+  return getDefaultConfigs();
 }
 
-// HTML se nayi settings save karne ke liye
+// HTML se nayi working settings save karne ke liye
 function saveConfigs(configs) {
   PropertiesService.getScriptProperties().setProperty('SHEET_CONFIGS', JSON.stringify(configs));
   return "Settings Successfully Saved!";
+}
+
+// Current settings ko hi permanent Default banane ke liye
+function saveAsDefault(configs) {
+  var jsonStr = JSON.stringify(configs);
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('CUSTOM_DEFAULT_CONFIGS', jsonStr);
+  props.setProperty('SHEET_CONFIGS', jsonStr);
+  return "Current List Saved as New Default!";
+}
+
+// Settings ko wapas Default par reset karne ke liye
+function resetToDefault() {
+  var defaults = getDefaultConfigs();
+  PropertiesService.getScriptProperties().setProperty('SHEET_CONFIGS', JSON.stringify(defaults));
+  return defaults;
 }
 
 // Main Webhook Function
@@ -115,7 +138,6 @@ function doPost(e) {
           return;
         }
 
-        // Column Letters ko Numbers mein convert karein
         var admColNum = colLetterToNumber(cfg.admCol || "B");
         var updateColNum = colLetterToNumber(cfg.updateCol || cfg.col);
 
@@ -150,7 +172,7 @@ function doPost(e) {
   }
 }
 
-// Common sheet update function (Ab admCol aur updateCol dono dynamic hain)
+// Common sheet update function
 function updateSheet(sheet, admissionNo, monthYear, date, admCol, updateCol) {
   var lastRow = sheet.getLastRow();
   if (lastRow < 5) {
