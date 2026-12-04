@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f4f6f9;
+      margin: 0;
+      padding: 20px;
+      color: #333;
+    }
+    .container {
+      max-width: 980px;
+      margin: auto;
+      background: #fff;
+      padding: 25px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    h2 {
+      margin-top: 0;
+      color: #1a73e8;
+      border-bottom: 2px solid #e8eaed;
+      padding-bottom: 10px;
+    }
+    p.note {
+      font-size: 13px;
+      color: #444;
+      background: #e8f0fe;
+      padding: 10px;
+      border-radius: 5px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+    }
+    th, td {
+      padding: 10px;
+      text-align: left;
+      border-bottom: 1px solid #ddd;
+    }
+    th {
+      background-color: #f8f9fa;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    input[type="text"] {
+      width: 92%;
+      padding: 8px;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+      font-size: 14px;
+    }
+    input.col-input {
+      text-transform: uppercase;
+      text-align: center;
+      font-weight: bold;
+    }
+    .btn {
+      padding: 10px 16px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .btn-add {
+      background-color: #34a853;
+      color: white;
+      margin-top: 15px;
+    }
+    .btn-save {
+      background-color: #1a73e8;
+      color: white;
+      margin-top: 15px;
+      float: right;
+    }
+    .btn-del {
+      background-color: #ea4335;
+      color: white;
+      padding: 6px 10px;
+    }
+    .btn:hover { opacity: 0.9; }
+    #status {
+      margin-top: 15px;
+      font-weight: bold;
+      color: #188038;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h2>📊 Dynamic Sheet & Column Settings</h2>
+  <p class="note">
+    <b>Tip:</b> Google Sheet URL mein <code>/d/</code> aur <code>/edit</code> ke beech ka hissa <b>Sheet ID</b> hota hai. 
+    Columns mein seedha <b>Column Letter</b> (jaise <code>B</code>, <code>L</code>, <code>P</code>, <code>AA</code>) likhein.
+  </p>
+
+  <table id="configTable">
+    <thead>
+      <tr>
+        <th style="width: 36%;">Google Sheet ID</th>
+        <th style="width: 30%;">Tab Name (Sheet Name)</th>
+        <th style="width: 12%; text-align:center;">Adm. No. Col</th>
+        <th style="width: 12%; text-align:center;">Update Col</th>
+        <th style="width: 10%;">Action</th>
+      </tr>
+    </thead>
+    <tbody id="tableBody">
+      <tr><td colspan="5" style="text-align:center;">Loading settings...</td></tr>
+    </tbody>
+  </table>
+
+  <button class="btn btn-add" onclick="addRow()">+ Add New Sheet</button>
+  <button class="btn btn-save" onclick="saveData()">💾 Save Settings</button>
+  <div style="clear: both;"></div>
+  <div id="status"></div>
+</div>
+
+<script>
+  window.onload = function() {
+    google.script.run.withSuccessHandler(renderTable).getSavedConfigs();
+  };
+
+  function renderTable(configs) {
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+    configs.forEach(item => {
+      addRow(item.sheetId, item.tabName, item.admCol || 'B', item.updateCol || '');
+    });
+  }
+
+  function addRow(sheetId = '', tabName = '', admCol = 'B', updateCol = '') {
+    const tbody = document.getElementById('tableBody');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" class="sheetId" value="${sheetId}" placeholder="Paste Spreadsheet ID"></td>
+      <td><input type="text" class="tabName" value="${tabName}" placeholder="Exact Tab Name"></td>
+      <td><input type="text" class="admCol col-input" value="${admCol}" placeholder="e.g. B" maxlength="3"></td>
+      <td><input type="text" class="updateCol col-input" value="${updateCol}" placeholder="e.g. P" maxlength="3"></td>
+      <td><button class="btn btn-del" onclick="removeRow(this)">Delete</button></td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  function removeRow(btn) {
+    btn.closest('tr').remove();
+  }
+
+  function saveData() {
+    const rows = document.querySelectorAll('#tableBody tr');
+    const configs = [];
+
+    for (let row of rows) {
+      const sheetId = row.querySelector('.sheetId').value.trim();
+      const tabName = row.querySelector('.tabName').value.trim();
+      const admCol = row.querySelector('.admCol').value.trim().toUpperCase() || 'B';
+      const updateCol = row.querySelector('.updateCol').value.trim().toUpperCase();
+
+      if (tabName && updateCol) {
+        configs.push({ sheetId, tabName, admCol, updateCol });
+      }
+    }
+
+    document.getElementById('status').style.color = '#1a73e8';
+    document.getElementById('status').innerText = 'Saving...';
+
+    google.script.run.withSuccessHandler(msg => {
+      document.getElementById('status').style.color = '#188038';
+      document.getElementById('status').innerText = msg;
+      setTimeout(() => { document.getElementById('status').innerText = ''; }, 3000);
+    }).saveConfigs(configs);
+  }
+</script>
+
+</body>
+</html>
