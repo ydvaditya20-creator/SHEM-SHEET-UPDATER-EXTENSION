@@ -199,96 +199,114 @@
 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
 
+
   let extractedReceipts = [];
   let currentConfigs = [];
 
-  // Page load hote hi saved sheet settings load karein
-  window.onload = function() {
-    loadSettings();
-  };
+  document.addEventListener("DOMContentLoaded", function() {
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      loadSettings();
+    }
+  });
 
   function switchTab(tabId, btn) {
     document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-    document.getElementById(tabId).classList.add('active');
-    btn.classList.add('active');
+    const target = document.getElementById(tabId);
+    if (target) target.classList.add('active');
+    if (btn) btn.classList.add('active');
   }
 
-  // =========================================================================
-  // PDF EXTRACTION & DIRECT APPS SCRIPT SYNC
-  // =========================================================================
-  document.getElementById('pdf-upload').addEventListener('change', async function(event) {
-    const file = event.target.files[0];
-    if (!file) return;
+  const uploadInput = document.getElementById('pdf-upload');
+  if (uploadInput) {
+    uploadInput.addEventListener('change', async function(event) {
+      const file = event.target.files[0];
+      if (!file) return;
 
-    const statusDiv = document.getElementById('pdf-status');
-    const table = document.getElementById('result-table');
-    const tbody = document.getElementById('table-body');
-    const copyBtn = document.getElementById('copy-btn');
-    const syncBtn = document.getElementById('sync-btn');
+      const statusDiv = document.getElementById('pdf-status');
+      const table = document.getElementById('result-table');
+      const tbody = document.getElementById('table-body');
+      const copyBtn = document.getElementById('copy-btn');
+      const syncBtn = document.getElementById('sync-btn');
 
-    statusDiv.innerText = "⏳ PDF प्रोसेस हो रही है, कृपया प्रतीक्षा करें...";
-    tbody.innerHTML = "";
-    extractedReceipts = [];
-    table.style.display = "none";
-    copyBtn.style.display = "none";
-    syncBtn.style.display = "none";
-
-    const fileReader = new FileReader();
-    fileReader.onload = async function() {
-      const typedarray = new Uint8Array(this.result);
-      const pdf = await pdfjsLib.getDocument(typedarray).promise;
-      const totalPages = pdf.numPages;
-
-      for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-        const page = await pdf.getPage(pageNum);
-        const textContent = await page.getTextContent();
-        const pageText = textContent.items.map(item => item.str).join(' ');
-
-        const admMatch = pageText.match(/(?:Adm No\.|Admission No\.)\s*:\s*([A-Za-z0-9\/-]+)/i);
-        const admNo = admMatch ? admMatch[1].trim() : "Not Found";
-
-        const nameMatch = pageText.match(/(?:Student Name|Name)\s*:\s*([A-Z\s]+?)(?=\s*Class\s*:)/i);
-        const studentName = nameMatch ? nameMatch[1].trim() : "Not Found";
-
-        const dateMatch = pageText.match(/Date\s*:\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i);
-        const receiptDate = dateMatch ? dateMatch[1].trim() : "Not Found";
-
-        const monthMatches = [...pageText.matchAll(/Fees\s*\(([^)]+)\)/gi)];
-        let months = "Not Found";
-        if (monthMatches.length > 0) {
-          const uniqueMonths = [...new Set(monthMatches.map(m => m[1].trim()))];
-          months = uniqueMonths.join(', ');
-        }
-
-        if (admNo !== "Not Found" || studentName !== "Not Found") {
-          const rowIndex = extractedReceipts.length;
-          extractedReceipts.push({ pageNum, admNo, studentName, months, receiptDate });
-
-          const row = `<tr id="row-${rowIndex}">
-            <td>${pageNum}</td>
-            <td><strong>${admNo}</strong></td>
-            <td>${studentName}</td>
-            <td>${months}</td>
-            <td>${receiptDate}</td>
-            <td id="status-cell-${rowIndex}"><span class="badge badge-pending">⏳ Pending</span></td>
-          </tr>`;
-          tbody.insertAdjacentHTML('beforeend', row);
-        }
+      if (typeof pdfjsLib === 'undefined') {
+        statusDiv.innerText = "❌ एरर: pdf.min.js लोड नहीं हुई है।";
+        return;
       }
 
-      if (extractedReceipts.length > 0) {
-        statusDiv.innerText = `✅ कुल ${extractedReceipts.length} छात्रों की रसीदें तैयार हैं!`;
-        table.style.display = "table";
-        syncBtn.style.display = "inline-block";
-        copyBtn.style.display = "inline-block";
-      } else {
-        statusDiv.innerText = "❌ PDF में कोई भी रसीद डेटा नहीं मिला।";
-      }
-    };
-    fileReader.readAsArrayBuffer(file);
-  });
+      statusDiv.innerText = "⏳ PDF प्रोसेस हो रही है, कृपया प्रतीक्षा करें...";
+      tbody.innerHTML = "";
+      extractedReceipts = [];
+      table.style.display = "none";
+      copyBtn.style.display = "none";
+      syncBtn.style.display = "none";
 
+      const fileReader = new FileReader();
+      fileReader.onload = async function() {
+        try {
+          const typedarray = new Uint8Array(this.result);
+          const pdf = await pdfjsLib.getDocument({ data: typedarray, disableWorker: true }).promise;
+          const totalPages = pdf.numPages;
+
+          for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+            const page = await pdf.getPage(pageNum);
+            const textContent = await page.getTextContent();
+            const pageText = textContent.items.map(item => item.str).join(' ');
+
+            const admMatch = pageText.match(/(?:Adm No\.|Admission No\.)\s*:\s*([A-Za-z0-9\/-]+)/i);
+            const admNo = admMatch ? admMatch[1].trim() : "Not Found";
+
+            const nameMatch = pageText.match(/(?:Student Name|Name)\s*:\s*([A-Z\s]+?)(?=\s*Class\s*:)/i);
+            const studentName = nameMatch ? nameMatch[1].trim() : "Not Found";
+
+            const dateMatch = pageText.match(/Date\s*:\s*(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})/i);
+            const receiptDate = dateMatch ? dateMatch[1].trim() : "Not Found";
+
+            const monthMatches = [...pageText.matchAll(/Fees\s*\(([^)]+)\)/gi)];
+	        	const chargeMatches = [...pageText.matchAll(/CHARGE\s*\(([^)]+)\)/gi)];
+
+	        	let months = "Not Found";
+
+	        	if (monthMatches.length > 0 || chargeMatches.length > 0) {
+		          const allMatches = [...monthMatches, ...chargeMatches];
+
+ 		         const uniqueMonths = [...new Set(allMatches.map(m => m[1].trim()))];
+
+    		    months = uniqueMonths.join(', ');
+	        	}
+
+            if (admNo !== "Not Found" || studentName !== "Not Found") {
+              const rowIndex = extractedReceipts.length;
+              extractedReceipts.push({ pageNum, admNo, studentName, months, receiptDate });
+
+              const row = `<tr id="row-${rowIndex}">
+                <td>${pageNum}</td>
+                <td><strong>${admNo}</strong></td>
+                <td>${studentName}</td>
+                <td>${months}</td>
+                <td>${receiptDate}</td>
+                <td id="status-cell-${rowIndex}"><span class="badge badge-pending">⏳ Pending</span></td>
+              </tr>`;
+              tbody.insertAdjacentHTML('beforeend', row);
+            }
+          }
+
+          if (extractedReceipts.length > 0) {
+            statusDiv.innerText = `✅ कुल ${extractedReceipts.length} छात्रों की रसीदें तैयार हैं!`;
+            table.style.display = "table";
+            syncBtn.style.display = "inline-block";
+            copyBtn.style.display = "inline-block";
+          } else {
+            statusDiv.innerText = "❌ PDF में कोई भी रसीद डेटा नहीं मिला।";
+          }
+        } catch (error) {
+          console.error(error);
+          statusDiv.innerText = "❌ PDF पढ़ने में एरर: " + error.message;
+        }
+      };
+      fileReader.readAsArrayBuffer(file);
+    });
+  }
   function sendAllAtOnce() {
     const syncBtn = document.getElementById('sync-btn');
     const statusDiv = document.getElementById('pdf-status');
@@ -364,11 +382,15 @@
         currentConfigs = configs || [];
         renderConfigTable();
       })
+      .withFailureHandler(function(err) {
+        console.error("Settings load error:", err);
+      })
       .getSavedConfigs();
   }
 
   function renderConfigTable() {
     const tbody = document.getElementById('config-tbody');
+    if (!tbody) return;
     tbody.innerHTML = "";
     currentConfigs.forEach((cfg, index) => {
       const row = `<tr>
@@ -398,6 +420,7 @@
 
   function showSettingsMsg(msg) {
     const el = document.getElementById('settings-msg');
+    if (!el) return;
     el.innerText = msg;
     setTimeout(() => { el.innerText = ""; }, 4000);
   }
@@ -406,6 +429,7 @@
     showSettingsMsg("⏳ सेव हो रहा है...");
     google.script.run
       .withSuccessHandler(res => showSettingsMsg("✅ " + res))
+      .withFailureHandler(err => showSettingsMsg("❌ " + err.message))
       .saveConfigs(currentConfigs);
   }
 
@@ -413,6 +437,7 @@
     showSettingsMsg("⏳ Default सेव हो रहा है...");
     google.script.run
       .withSuccessHandler(res => showSettingsMsg("⭐ " + res))
+      .withFailureHandler(err => showSettingsMsg("❌ " + err.message))
       .saveAsDefault(currentConfigs);
   }
 
@@ -424,12 +449,11 @@
         renderConfigTable();
         showSettingsMsg("🔄 Settings Default par reset ho gayi hain!");
       })
+      .withFailureHandler(err => showSettingsMsg("❌ " + err.message))
       .resetToDefault();
   }
+</script>
 </script>
 
 </body>
 </html>
-
-
-
